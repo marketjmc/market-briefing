@@ -1,6 +1,6 @@
 {
   "date": "2026-12-11",
-  "updated": "2026-12-11T05:23:24.804266+09:00",
+  "updated": "2026-12-11T05:32:05.920199+09:00",
   "markets": {
     "미국": [
       {
@@ -559,33 +559,8 @@
   "calendar": {
     "name": "미국 노동통계국",
     "url": "https://www.bls.gov/schedule/news_release/bls.ics",
-    "items": [
-      {
-        "title": "Producer Price Index",
-        "date": "2026-12-15T08:30:00-05:00"
-      },
-      {
-        "title": "Census of Fatal Occupational Injuries",
-        "date": "2026-12-16T10:00:00-05:00"
-      },
-      {
-        "title": "Employer Costs for Employee Compensation",
-        "date": "2026-12-16T10:00:00-05:00"
-      },
-      {
-        "title": "U.S. Import and Export Price Indexes",
-        "date": "2026-12-17T08:30:00-05:00"
-      },
-      {
-        "title": "Work Experience of the Population (Annual)",
-        "date": "2026-12-18T10:00:00-05:00"
-      },
-      {
-        "title": "State Employment and Unemployment (Monthly)",
-        "date": "2026-12-18T10:00:00-05:00"
-      }
-    ],
-    "ok": true
+    "items": [],
+    "ok": false
   },
   "korea": {
     "flows": [],
