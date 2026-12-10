@@ -13,6 +13,8 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
+
+import xlrd
 from zoneinfo import ZoneInfo
 
 import exchange_calendars as calendars
@@ -25,6 +27,8 @@ BLS = "https://www.bls.gov/schedule/news_release/bls.ics"
 FED = "https://www.federalreserve.gov/feeds/press_all.xml"
 ECB = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml"
 TREASURY = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml"
+OIL_SERIES = {"CL=F": ("RWTC", "WTI 현물"), "BZ=F": ("RBRTE", "브렌트유 현물")}
+OFFICIAL_SYMBOLS = {"KRW=X", "^TNX", *OIL_SERIES}
 LICENSED_QUOTES = os.environ.get("MARKET_QUOTES_LICENSED") == "true"
 INDICES = {
     "미국": [("다우존스", "^DJI", "XNYS"), ("나스닥", "^IXIC", "XNYS"),
@@ -112,6 +116,19 @@ def yahoo_index(encoded):
 
 
 def official_observations(symbol, row):
+    if symbol in OIL_SERIES:
+        series, name = OIL_SERIES[symbol]
+        history_url = f"https://www.eia.gov/dnav/pet/hist/LeafHandler.ashx?n=PET&s={series}&f=D"
+        row.update(name=name, source="미국 에너지정보청", url=history_url, session="EIA 일별 현물가")
+        download = f"https://www.eia.gov/dnav/pet/hist_xls/{series}d.xls"
+        with xlrd.open_workbook(file_contents=get(download), on_demand=True) as workbook:
+            sheet = workbook.sheet_by_name("Data 1")
+            observations = {
+                xlrd.xldate_as_datetime(date.value, workbook.datemode).date(): price.value
+                for date, price in (sheet.row(i)[:2] for i in range(3, sheet.nrows))
+                if date.ctype == xlrd.XL_CELL_DATE and price.ctype == xlrd.XL_CELL_NUMBER
+            }
+        return observations, ZoneInfo("America/New_York"), None
     if symbol == "KRW=X":
         row.update(source="유럽중앙은행", url=ECB, session="ECB 기준환율 · 유럽 영업일")
         observations = {}
@@ -147,7 +164,7 @@ def market(item):
     try:
         expected, session, close = exchange_state(exchange) if exchange else (None, row["session"], None)
         row["session"] = session
-        if symbol in {"KRW=X", "^TNX"}:
+        if symbol in OFFICIAL_SYMBOLS:
             observations, tz, quote_time = official_observations(symbol, row)
         elif not LICENSED_QUOTES:
             row.update(status="확인 불가 · 공개 사용 권한 미확인",
@@ -254,7 +271,7 @@ def summary(markets):
         direction = "상승 우세" if rises > falls else "하락 우세" if falls > rises else "혼조·보합"
         lines.append(f"{name} {direction} ({len(valid)}/{len(rows)}개 확인) · {pieces}")
     for row in markets["경제 지표"]:
-        if row.get("value") is not None and row["symbol"] in {"KRW=X", "^TNX"}:
+        if row.get("value") is not None and row["symbol"] in OFFICIAL_SYMBOLS:
             lines.append(f"{row['name']} {row['value']:,.2f} {row['unit']} · 관측일 {row['date']}")
     return lines
 

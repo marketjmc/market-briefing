@@ -53,7 +53,7 @@ def market_table(rows):
 def bars(rows):
     valid = [row for row in rows if row.get("change") is not None]
     if not valid:
-        return "<p>등락률 확인 불가</p>"
+        return '<p>브리핑에 표시할 수 있는 지수 등락률이 없습니다. <a href="#market-data">지수별 제공처에서 확인</a></p>'
     bound = max(max(abs(row["change"]) for row in valid), 0.01)
     items = []
     for row in valid:
@@ -159,9 +159,9 @@ def render(report, dates, latest):
         body = f'''<section class="summary" aria-labelledby="summary"><h2 id="summary">핵심 요약</h2>
 <ul>{summary}</ul></section>
 <section><h2>주요 지수 등락률</h2>{bars(indices)}{charts}</section>
-<section><h2>시장별 확인 데이터</h2>
+<section id="market-data"><h2>시장별 확인 데이터</h2>
 <p>주요 주가지수는 최근 마감값입니다. 경제 지표는 공급자의 일별 관측값이며 장중 갱신될 수 있습니다.
-원·달러는 ECB의 유로 기준 원화·달러 환율로 계산한 교차환율입니다. 금리 등락률은 직전 수익률 대비 상대 변화입니다. 시각은 한국 기준입니다.</p>
+WTI와 브렌트유는 EIA 현물가입니다. 원·달러는 ECB의 유로 기준 원화·달러 환율로 계산한 교차환율입니다. 금리 등락률은 직전 수익률 대비 상대 변화입니다. 시각은 한국 기준입니다.</p>
 {tables}</section>
 <section><h2>뉴스와 공식 발표</h2>{news_section(report["news"])}</section>
 <section><h2>시장 해석과 발표 일정</h2>{outlook(report)}</section>'''
