@@ -1,0 +1,607 @@
+{
+  "date": "2026-12-11",
+  "updated": "2026-12-11T05:23:24.804266+09:00",
+  "markets": {
+    "미국": [
+      {
+        "name": "다우존스",
+        "symbol": "^DJI",
+        "unit": "pt",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/%5EDJI/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "장중 · 최근 마감값"
+      },
+      {
+        "name": "나스닥",
+        "symbol": "^IXIC",
+        "unit": "pt",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/%5EIXIC/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "장중 · 최근 마감값"
+      },
+      {
+        "name": "S&P 500",
+        "symbol": "^GSPC",
+        "unit": "pt",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/%5EGSPC/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "장중 · 최근 마감값"
+      },
+      {
+        "name": "필라델피아 반도체",
+        "symbol": "^SOX",
+        "unit": "pt",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/%5ESOX/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "장중 · 최근 마감값"
+      }
+    ],
+    "유럽": [
+      {
+        "name": "FTSE 100",
+        "symbol": "^FTSE",
+        "unit": "pt",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/%5EFTSE/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "장 마감"
+      },
+      {
+        "name": "DAX",
+        "symbol": "^GDAXI",
+        "unit": "pt",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/%5EGDAXI/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "장 마감"
+      },
+      {
+        "name": "CAC 40",
+        "symbol": "^FCHI",
+        "unit": "pt",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/%5EFCHI/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "장 마감"
+      }
+    ],
+    "아시아": [
+      {
+        "name": "닛케이 225",
+        "symbol": "^N225",
+        "unit": "pt",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/%5EN225/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "개장 전"
+      },
+      {
+        "name": "상해종합",
+        "symbol": "000001.SS",
+        "unit": "pt",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/000001.SS/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "개장 전"
+      },
+      {
+        "name": "항셍",
+        "symbol": "^HSI",
+        "unit": "pt",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/%5EHSI/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "개장 전"
+      }
+    ],
+    "한국": [
+      {
+        "name": "코스피",
+        "symbol": "^KS11",
+        "unit": "pt",
+        "source": "네이버페이 증권",
+        "url": "https://m.stock.naver.com/domestic/index/KOSPI",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "개장 전"
+      },
+      {
+        "name": "코스닥",
+        "symbol": "^KQ11",
+        "unit": "pt",
+        "source": "네이버페이 증권",
+        "url": "https://m.stock.naver.com/domestic/index/KOSDAQ",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "개장 전"
+      }
+    ],
+    "경제 지표": [
+      {
+        "name": "원·달러 환율",
+        "symbol": "KRW=X",
+        "unit": "원/USD",
+        "source": "유럽중앙은행",
+        "url": "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-hist-90d.xml",
+        "status": "공급자 일별 관측 · 지연 가능",
+        "history": [
+          [
+            "2026-10-30",
+            1335.266738274257
+          ],
+          [
+            "2026-11-02",
+            1342.9029957203995
+          ],
+          [
+            "2026-11-03",
+            1344.592539583147
+          ],
+          [
+            "2026-11-04",
+            1338.5816987663086
+          ],
+          [
+            "2026-11-05",
+            1344.6899501069136
+          ],
+          [
+            "2026-11-06",
+            1358.7281683833407
+          ],
+          [
+            "2026-11-09",
+            1346.7881711784153
+          ],
+          [
+            "2026-11-10",
+            1339.00481540931
+          ],
+          [
+            "2026-11-11",
+            1336.9012312393277
+          ],
+          [
+            "2026-11-12",
+            1334.1034202689286
+          ],
+          [
+            "2026-11-13",
+            1337.1335504885994
+          ],
+          [
+            "2026-11-16",
+            1334.8737969856547
+          ],
+          [
+            "2026-11-17",
+            1336.2089362089362
+          ],
+          [
+            "2026-11-18",
+            1332.3304157549235
+          ],
+          [
+            "2026-11-19",
+            1328.4479621542941
+          ],
+          [
+            "2026-11-20",
+            1339.4358507734303
+          ],
+          [
+            "2026-11-23",
+            1348.8527287686259
+          ],
+          [
+            "2026-11-24",
+            1344.5133631305298
+          ],
+          [
+            "2026-11-25",
+            1345.395518975766
+          ],
+          [
+            "2026-11-26",
+            1344.6469248291573
+          ],
+          [
+            "2026-11-27",
+            1334.9000638861005
+          ],
+          [
+            "2026-11-30",
+            1330.8885625114742
+          ],
+          [
+            "2026-12-01",
+            1327.4502613000825
+          ],
+          [
+            "2026-12-02",
+            1327.385777450258
+          ],
+          [
+            "2026-12-03",
+            1321.5018010529232
+          ],
+          [
+            "2026-12-04",
+            1319.850013887603
+          ],
+          [
+            "2026-12-07",
+            1312.3239760699494
+          ],
+          [
+            "2026-12-08",
+            1318.9562972524432
+          ],
+          [
+            "2026-12-09",
+            1319.4117647058822
+          ],
+          [
+            "2026-12-10",
+            1322.2385997236297
+          ]
+        ],
+        "session": "ECB 기준환율 · 유럽 영업일",
+        "latest_source_date": "2026-12-10",
+        "date": "2026-12-10",
+        "basis": null,
+        "basis_type": "공급자 시각",
+        "previous_date": "2026-12-09",
+        "previous": 1319.4117647058822,
+        "value": 1322.2385997236297,
+        "change": 0.21424964467992635
+      },
+      {
+        "name": "달러 인덱스",
+        "symbol": "DX-Y.NYB",
+        "unit": "pt",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/DX-Y.NYB/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "거래소 일정 미적용"
+      },
+      {
+        "name": "미국 국채 10년물 금리",
+        "symbol": "^TNX",
+        "unit": "%",
+        "source": "미국 재무부",
+        "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates",
+        "status": "공급자 일별 관측 · 지연 가능",
+        "history": [
+          [
+            "2026-10-27",
+            4.99
+          ],
+          [
+            "2026-10-28",
+            5.05
+          ],
+          [
+            "2026-10-29",
+            4.98
+          ],
+          [
+            "2026-10-30",
+            4.94
+          ],
+          [
+            "2026-11-02",
+            4.91
+          ],
+          [
+            "2026-11-03",
+            4.95
+          ],
+          [
+            "2026-11-04",
+            4.9
+          ],
+          [
+            "2026-11-05",
+            4.84
+          ],
+          [
+            "2026-11-06",
+            4.86
+          ],
+          [
+            "2026-11-09",
+            4.88
+          ],
+          [
+            "2026-11-10",
+            4.98
+          ],
+          [
+            "2026-11-12",
+            5.1
+          ],
+          [
+            "2026-11-13",
+            5.15
+          ],
+          [
+            "2026-11-16",
+            5.12
+          ],
+          [
+            "2026-11-17",
+            5.1
+          ],
+          [
+            "2026-11-18",
+            5.07
+          ],
+          [
+            "2026-11-19",
+            5.04
+          ],
+          [
+            "2026-11-20",
+            4.92
+          ],
+          [
+            "2026-11-23",
+            4.92
+          ],
+          [
+            "2026-11-24",
+            4.91
+          ],
+          [
+            "2026-11-25",
+            4.85
+          ],
+          [
+            "2026-11-27",
+            4.94
+          ],
+          [
+            "2026-11-30",
+            4.93
+          ],
+          [
+            "2026-12-01",
+            5.06
+          ],
+          [
+            "2026-12-02",
+            5.07
+          ],
+          [
+            "2026-12-03",
+            5.08
+          ],
+          [
+            "2026-12-04",
+            5.01
+          ],
+          [
+            "2026-12-07",
+            5.01
+          ],
+          [
+            "2026-12-08",
+            5.01
+          ],
+          [
+            "2026-12-09",
+            4.92
+          ]
+        ],
+        "session": "미국 재무부 일별 수익률",
+        "latest_source_date": "2026-12-09",
+        "date": "2026-12-09",
+        "basis": null,
+        "basis_type": "공급자 시각",
+        "previous_date": "2026-12-08",
+        "previous": 5.01,
+        "value": 4.92,
+        "change": -1.7964071856287396
+      },
+      {
+        "name": "WTI 선물",
+        "symbol": "CL=F",
+        "unit": "USD/배럴",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/CL%3DF/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "거래소 일정 미적용"
+      },
+      {
+        "name": "브렌트유 선물",
+        "symbol": "BZ=F",
+        "unit": "USD/배럴",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/BZ%3DF/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "거래소 일정 미적용"
+      },
+      {
+        "name": "국제 금 선물",
+        "symbol": "GC=F",
+        "unit": "USD/트로이온스",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/GC%3DF/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "거래소 일정 미적용"
+      },
+      {
+        "name": "VIX",
+        "symbol": "^VIX",
+        "unit": "pt",
+        "source": "Yahoo Finance",
+        "url": "https://finance.yahoo.com/quote/%5EVIX/",
+        "status": "확인 불가 · 공개 사용 권한 미확인",
+        "history": [],
+        "session": "거래소 일정 미적용"
+      }
+    ]
+  },
+  "news": [
+    {
+      "name": "유럽 경제·통화정책",
+      "url": "https://www.ecb.europa.eu/rss/press.html",
+      "items": [
+        {
+          "title": "Frank Elderson: Interview with Milano Finanza",
+          "source": "유럽중앙은행",
+          "url": "https://www.ecb.europa.eu//press/inter/date/2026/html/ecb.in261209~58445ec832.en.html",
+          "published": "2026-12-10T07:00:00+00:00"
+        },
+        {
+          "title": "Frank Elderson: Bank resilience in the age of AI and emerging risks to cryptography",
+          "source": "유럽중앙은행",
+          "url": "https://www.ecb.europa.eu//press/key/date/2026/html/ecb.sp261209~e64049f200.en.html",
+          "published": "2026-12-09T17:30:00+00:00"
+        },
+        {
+          "title": "Philip R. Lane: Interview with Le Monde",
+          "source": "유럽중앙은행",
+          "url": "https://www.ecb.europa.eu//press/inter/date/2026/html/ecb.in261208~e1478da05e.en.html",
+          "published": "2026-12-08T07:30:00+00:00"
+        },
+        {
+          "title": "Philip R. Lane: The next decade of the EU’s economic governance framework: the role of independent fiscal institutions (IFIs)",
+          "source": "유럽중앙은행",
+          "url": "https://www.ecb.europa.eu//press/key/date/2026/html/ecb.sp261204_1~02a5cfc894.en.pdf",
+          "published": "2026-12-04T13:00:00+00:00"
+        },
+        {
+          "title": "Boris Vujčić: The AI opportunity for the euro area and the ECB",
+          "source": "유럽중앙은행",
+          "url": "https://www.ecb.europa.eu//press/key/date/2026/html/ecb.sp261204~b7cc128979.en.html",
+          "published": "2026-12-04T08:15:00+00:00"
+        }
+      ],
+      "ok": true
+    },
+    {
+      "name": "미국 경제 지표",
+      "url": "https://www.bea.gov/rss/rss.xml",
+      "items": [
+        {
+          "title": "Real Personal Consumption Expenditures by State and Real Personal Income by State, 2025",
+          "source": "미국 경제분석국",
+          "url": "https://www.bea.gov/news/2026/real-personal-consumption-expenditures-state-and-real-personal-income-state-2025",
+          "published": "2026-12-10T13:30:00+00:00"
+        },
+        {
+          "title": "U.S. International Trade in Goods and Services, October 2026",
+          "source": "미국 경제분석국",
+          "url": "https://www.bea.gov/news/2026/us-international-trade-goods-and-services-october-2026",
+          "published": "2026-12-08T13:30:00+00:00"
+        }
+      ],
+      "ok": true
+    },
+    {
+      "name": "연준·금리 공식 발표",
+      "url": "https://www.federalreserve.gov/feeds/press_all.xml",
+      "items": [
+        {
+          "title": "Agencies issue final rules to modernize the regulatory capital framework and maintain the strength of the banking system",
+          "source": "미국 연방준비제도",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/bcreg20261210a.htm",
+          "published": "2026-12-10T16:45:00+00:00"
+        },
+        {
+          "title": "Federal Reserve issues FOMC statement",
+          "source": "미국 연방준비제도",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
+          "published": "2026-12-09T19:00:00+00:00"
+        },
+        {
+          "title": "Federal Reserve Board and Federal Open Market Committee release economic projections from the December 8-9 FOMC meeting",
+          "source": "미국 연방준비제도",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209b.htm",
+          "published": "2026-12-09T19:00:00+00:00"
+        },
+        {
+          "title": "Federal Reserve Board announces approval of application by First Bancorp",
+          "source": "미국 연방준비제도",
+          "url": "https://www.federalreserve.gov/newsevents/pressreleases/orders20261204a.htm",
+          "published": "2026-12-04T21:30:00+00:00"
+        }
+      ],
+      "ok": true
+    },
+    {
+      "name": "한국 경제·정책",
+      "url": "https://www.korea.kr/rss/economy.xml",
+      "items": [],
+      "ok": true
+    }
+  ],
+  "calendar": {
+    "name": "미국 노동통계국",
+    "url": "https://www.bls.gov/schedule/news_release/bls.ics",
+    "items": [
+      {
+        "title": "Producer Price Index",
+        "date": "2026-12-15T08:30:00-05:00"
+      },
+      {
+        "title": "Census of Fatal Occupational Injuries",
+        "date": "2026-12-16T10:00:00-05:00"
+      },
+      {
+        "title": "Employer Costs for Employee Compensation",
+        "date": "2026-12-16T10:00:00-05:00"
+      },
+      {
+        "title": "U.S. Import and Export Price Indexes",
+        "date": "2026-12-17T08:30:00-05:00"
+      },
+      {
+        "title": "Work Experience of the Population (Annual)",
+        "date": "2026-12-18T10:00:00-05:00"
+      },
+      {
+        "title": "State Employment and Unemployment (Monthly)",
+        "date": "2026-12-18T10:00:00-05:00"
+      }
+    ],
+    "ok": true
+  },
+  "korea": {
+    "flows": [],
+    "sectors": {
+      "ok": false,
+      "url": "https://finance.naver.com/market/stock/kr/industry"
+    },
+    "reason": "공개 사용 권한 미확인"
+  },
+  "summary": [
+    "미국 주요 지수 등락 확인 불가",
+    "유럽 주요 지수 등락 확인 불가",
+    "아시아 주요 지수 등락 확인 불가",
+    "한국 주요 지수 등락 확인 불가",
+    "원·달러 환율 1,322.24 원/USD · 관측일 2026-12-10",
+    "미국 국채 10년물 금리 4.92 % · 관측일 2026-12-09"
+  ],
+  "missing": 17
+}
