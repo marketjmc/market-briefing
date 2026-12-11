@@ -135,6 +135,52 @@ def deliver(db, config, source, items):
             db.execute("INSERT INTO seen VALUES (?, ?)", (source, key))
 
 
+def next_session_thresholds(rows):
+    # The latest row is one trading session before the next session.
+    return [(days, percent, *rows[-days], rows[-days][1] * (100 + percent) / 100)
+            for days, percent in ((5, 60), (15, 100))]
+
+
+def send_close_thresholds(db, config, now):
+    if now.weekday() >= 5 or (now.hour, now.minute) < (15, 30):
+        return
+    today = now.date().isoformat()
+    if db.execute("SELECT 1 FROM seen WHERE source='장 마감 기준가' AND id=?",
+                  (today,)).fetchone():
+        return
+
+    url = "https://fchart.stock.naver.com/sise.nhn"
+    params = dict(symbol=TICKER, timeframe="day", count=40, requestType=0)
+    root = ET.fromstring(request("네이버 금융 일봉", url, params))
+    rows = {}
+    for item in root.findall(".//item"):
+        raw_date, _, _, _, close, volume = item.attrib["data"].split("|")
+        date = datetime.strptime(raw_date, "%Y%m%d").date().isoformat()
+        if date <= today and int(close) > 0:
+            rows[date] = (int(close), int(volume))
+    if not rows:
+        raise RuntimeError("일봉 종가를 가져오지 못했습니다")
+    if today not in rows or rows[today][1] <= 0:
+        return
+    if len(rows) < 15:
+        raise RuntimeError("기준가 계산에 필요한 일봉이 부족합니다")
+
+    closes = [(date, close) for date, (close, _) in sorted(rows.items())]
+    lines = [
+        f"케이엔알시스템 ({TICKER}) · 다음 거래일 종가 기준",
+        f"{today} 마감 종가 {rows[today][0]:,}원",
+    ]
+    for days, percent, date, close, threshold in next_session_thresholds(closes):
+        amount = f"{threshold:,.2f}".rstrip("0").rstrip(".")
+        lines.append(f"{days}거래일 전 종가 +{percent}% → {amount}원 이상")
+        lines.append(f"기준 종가 {date} · {close:,}원")
+    lines.extend(["가격 조건 참고값 · 실제 지정은 KRX 공시 확인",
+                  "https://finance.naver.com/item/main.naver?code=" + TICKER])
+    send(config, "\n".join(lines))
+    with db:
+        db.execute("INSERT INTO seen VALUES ('장 마감 기준가', ?)", (today,))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--test-telegram", action="store_true")
@@ -175,6 +221,12 @@ def main():
                 detail = str(exc) if type(exc) is RuntimeError else type(exc).__name__
                 print(f"{source} 조회·발송 오류: {detail}", file=sys.stderr)
                 failed = True
+        try:
+            send_close_thresholds(db, config, datetime.now(KST))
+        except Exception as exc:
+            detail = str(exc) if type(exc) is RuntimeError else type(exc).__name__
+            print(f"장 마감 기준가 조회·발송 오류: {detail}", file=sys.stderr)
+            failed = True
         db.close()
         return int(failed)
 
