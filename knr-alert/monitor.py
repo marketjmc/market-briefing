@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Poll OpenDART and Google News and send new items to Telegram."""
 import argparse
+from functools import partial
 from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
 from html import unescape
@@ -22,6 +23,11 @@ KST = ZoneInfo("Asia/Seoul")
 DART = "https://opendart.fss.or.kr/api/"
 GOOGLE_NEWS = "https://news.google.com/rss/search"
 TICKER = "199430"
+STOCKS = {
+    TICKER: ("케이엔알시스템", '("케이엔알시스템" OR "KNR시스템")'),
+    "247540": ("에코프로비엠", '"에코프로비엠"'),
+    "011790": ("SKC", '("SKC" OR "에스케이씨")'),
+}
 
 
 def request(service, url, params=None, headers=None, body=None):
@@ -36,9 +42,10 @@ def request(service, url, params=None, headers=None, body=None):
         raise RuntimeError(f"{service} 접속 실패") from None
 
 
-def dart_items(db, key):
+def dart_items(db, key, ticker):
     params = {"crtfc_key": key}
-    cached = db.execute("SELECT value FROM settings WHERE name='corp_code'").fetchone()
+    setting = "corp_code" if ticker == TICKER else f"corp_code:{ticker}"
+    cached = db.execute("SELECT value FROM settings WHERE name=?", (setting,)).fetchone()
     if cached:
         corp_code = cached[0]
     else:
@@ -54,14 +61,16 @@ def dart_items(db, key):
             raise RuntimeError("OpenDART 기업 목록 응답에서 상태 코드를 찾지 못했습니다")
         with ZipFile(BytesIO(raw)) as archive:
             root = ET.fromstring(archive.read("CORPCODE.xml"))
-        corp_code = next(
-            (row.findtext("corp_code") for row in root.findall("list")
-             if (row.findtext("stock_code") or "").strip() == TICKER), None
-        )
+        codes = {(row.findtext("stock_code") or "").strip(): row.findtext("corp_code")
+                 for row in root.findall("list")}
+        corp_code = codes.get(ticker)
         if not corp_code:
             raise RuntimeError("OpenDART 기업 고유번호를 찾지 못했습니다")
-        db.execute("INSERT INTO settings VALUES ('corp_code', ?)", (corp_code,))
-        db.commit()
+        with db:
+            for stock in STOCKS:
+                if codes.get(stock):
+                    name = "corp_code" if stock == TICKER else f"corp_code:{stock}"
+                    db.execute("INSERT OR IGNORE INTO settings VALUES (?, ?)", (name, codes[stock]))
 
     start = datetime.now(KST).date() - timedelta(days=7)
     params.update(corp_code=corp_code, bgn_de=start.strftime("%Y%m%d"), page_count=100)
@@ -83,9 +92,9 @@ def dart_items(db, key):
         page += 1
 
 
-def news_items():
+def news_items(query):
     params = {
-        "q": '("케이엔알시스템" OR "KNR시스템") when:7d',
+        "q": f"{query} when:7d",
         "hl": "ko",
         "gl": "KR",
         "ceid": "KR:ko",
@@ -140,19 +149,20 @@ def send(config, message):
         raise RuntimeError("Telegram 발송 실패")
 
 
-def deliver(db, config, source, items):
-    initial = not db.execute("SELECT 1 FROM settings WHERE name=?", (source,)).fetchone()
+def deliver(db, config, ticker, source, items):
+    state_key = source if ticker == TICKER else f"{ticker}:{source}"
+    initial = not db.execute("SELECT 1 FROM settings WHERE name=?", (state_key,)).fetchone()
     if initial:
         with db:
-            db.executemany("INSERT INTO seen VALUES (?, ?)", ((source, key) for key in items))
-            db.execute("INSERT INTO settings VALUES (?, 'ready')", (source,))
+            db.executemany("INSERT INTO seen VALUES (?, ?)", ((state_key, key) for key in items))
+            db.execute("INSERT INTO settings VALUES (?, 'ready')", (state_key,))
         return
     for key, (title, date, url) in sorted(items.items(), key=lambda item: item[1][1]):
-        if db.execute("SELECT 1 FROM seen WHERE source=? AND id=?", (source, key)).fetchone():
+        if db.execute("SELECT 1 FROM seen WHERE source=? AND id=?", (state_key, key)).fetchone():
             continue
-        send(config, f"케이엔알시스템 ({TICKER}) · {source}\n{title[:500]}\n{date}\n{url}")
+        send(config, f"{STOCKS[ticker][0]} ({ticker}) · {source}\n{title[:500]}\n{date}\n{url}")
         with db:
-            db.execute("INSERT INTO seen VALUES (?, ?)", (source, key))
+            db.execute("INSERT INTO seen VALUES (?, ?)", (state_key, key))
 
 
 def next_session_thresholds(rows):
@@ -229,18 +239,17 @@ def main():
             CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT);
             CREATE TABLE IF NOT EXISTS seen (source TEXT, id TEXT, PRIMARY KEY(source, id));
         """)
-        sources = {
-            "공시": lambda: dart_items(db, config["DART_API_KEY"]),
-            "뉴스": news_items,
-            "공식 홈페이지 뉴스": company_news_items,
-        }
+        sources = {(TICKER, "공식 홈페이지 뉴스"): company_news_items}
+        for ticker, (_, query) in STOCKS.items():
+            sources[ticker, "공시"] = partial(dart_items, db, config["DART_API_KEY"], ticker)
+            sources[ticker, "뉴스"] = partial(news_items, query)
         failed = False
-        for source, fetch in sources.items():
+        for (ticker, source), fetch in sources.items():
             try:
-                deliver(db, config, source, fetch())
+                deliver(db, config, ticker, source, fetch())
             except Exception as exc:
                 detail = str(exc) if type(exc) is RuntimeError else type(exc).__name__
-                print(f"{source} 조회·발송 오류: {detail}", file=sys.stderr)
+                print(f"{ticker} {source} 조회·발송 오류: {detail}", file=sys.stderr)
                 failed = True
         try:
             send_close_thresholds(db, config, datetime.now(KST))
