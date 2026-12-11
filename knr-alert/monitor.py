@@ -3,6 +3,7 @@
 import argparse
 from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
+from html import unescape
 import json
 import os
 from pathlib import Path
@@ -112,6 +113,25 @@ def news_items():
     return items
 
 
+def company_news_items():
+    url = "http://www.knrsys.com/newsAll"
+    page = request("케이엔알시스템 홈페이지", url).decode("utf-8")
+    items = {}
+    for article in re.findall(r'<article\b[^>]*>(.*?)</article>', page, re.DOTALL):
+        link = re.search(
+            r'<a\b[^>]*href="JavaScript:newsDetail\((\d+)\)"[^>]*>(.*?)</a>',
+            article, re.DOTALL | re.IGNORECASE,
+        )
+        date = re.search(r'class="articleDate">\s*(\d{4}-\d{2}-\d{2})\s*<', article)
+        if link and date:
+            title = " ".join(unescape(re.sub(r"<[^>]+>", "", link[2])).split())
+            if title:
+                items[link[1]] = (title, date[1], url + "#view_pointer")
+    if not items:
+        raise RuntimeError("공식 뉴스 목록에서 게시물을 읽지 못했습니다")
+    return items
+
+
 def send(config, message):
     url = f"https://api.telegram.org/bot{config['TELEGRAM_BOT_TOKEN']}/sendMessage"
     payload = urlencode(dict(chat_id=config["TELEGRAM_CHAT_ID"], text=message)).encode()
@@ -212,6 +232,7 @@ def main():
         sources = {
             "공시": lambda: dart_items(db, config["DART_API_KEY"]),
             "뉴스": news_items,
+            "공식 홈페이지 뉴스": company_news_items,
         }
         failed = False
         for source, fetch in sources.items():
