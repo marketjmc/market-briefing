@@ -1,7 +1,8 @@
 name: Market briefing
 on:
   schedule:
-    - cron: '0 22 * * *'
+    - cron: '0 23 * * *'
+    - cron: '0 3 * * *'
     - cron: '0 10 * * *'
   workflow_dispatch:
 
@@ -67,6 +68,13 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v4
       - name: Publish to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Notify Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: python telegram_notify.py
