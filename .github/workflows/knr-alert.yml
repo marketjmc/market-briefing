@@ -1,0 +1,51 @@
+name: KNR news and filings
+
+on:
+  schedule:
+    - cron: '3,13,23,33,43,53 * * * *'
+  workflow_dispatch:
+    inputs:
+      test_telegram:
+        description: 'Send a Telegram test message'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: knr-alert
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      KNR_STATE_DIR: ${{ runner.temp }}/knr-state
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      DART_API_KEY: ${{ secrets.DART_API_KEY }}
+      NAVER_CLIENT_ID: ${{ secrets.NAVER_CLIENT_ID }}
+      NAVER_CLIENT_SECRET: ${{ secrets.NAVER_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test delivery
+        if: inputs.test_telegram == true
+        run: python3 knr-alert/monitor.py --test-telegram
+      - name: Restore state
+        if: inputs.test_telegram != true
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.KNR_STATE_DIR }}/monitor.sqlite3
+          key: knr-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: knr-state-v1-
+      - name: Check news and filings
+        if: inputs.test_telegram != true
+        run: python3 knr-alert/monitor.py
+      - name: Save state
+        if: '!cancelled() && inputs.test_telegram != true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.KNR_STATE_DIR }}/monitor.sqlite3
+          key: knr-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
