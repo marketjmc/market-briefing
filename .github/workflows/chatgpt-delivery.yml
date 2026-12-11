@@ -1,0 +1,29 @@
+name: ChatGPT HTML delivery
+on:
+  push:
+    branches: [main]
+    paths: ['chatgpt-briefings/*.html']
+permissions:
+  contents: read
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send HTML document
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          git fetch --no-tags origin "$BEFORE" --depth=1
+          git diff --name-only --diff-filter=AM "$BEFORE" HEAD -- chatgpt-briefings/ | while IFS= read -r file; do
+            case "$file" in
+              chatgpt-briefings/*.html)
+                curl --silent --fail --retry 2 --max-time 60 -o /dev/null \
+                  -F "chat_id=$TELEGRAM_CHAT_ID" \
+                  -F "document=@$file;type=text/html" \
+                  "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendDocument" || exit 1
+                ;;
+            esac
+          done
