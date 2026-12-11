@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
-from zipfile import ZipFile
+from zipfile import ZipFile, is_zipfile
 from io import BytesIO
 from zoneinfo import ZoneInfo
 
@@ -43,6 +43,15 @@ def dart_items(db, key):
         corp_code = cached[0]
     else:
         raw = request("OpenDART", DART + "corpCode.xml", params)
+        if not is_zipfile(BytesIO(raw)):
+            try:
+                error = ET.fromstring(raw)
+            except ET.ParseError:
+                raise RuntimeError("OpenDART 기업 목록이 ZIP 또는 오류 XML 형식이 아닙니다") from None
+            status = (error.findtext("status") or "").strip()
+            if re.fullmatch(r"[0-9]{3}", status):
+                raise RuntimeError(f"OpenDART 기업 목록 응답 코드 {status}")
+            raise RuntimeError("OpenDART 기업 목록 응답에서 상태 코드를 찾지 못했습니다")
         with ZipFile(BytesIO(raw)) as archive:
             root = ET.fromstring(archive.read("CORPCODE.xml"))
         corp_code = next(
