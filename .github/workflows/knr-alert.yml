@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      KNR_STATE_DIR: ${{ runner.temp }}/knr-state
+      KNR_STATE_DIR: ${{ github.workspace }}/.knr-state
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       DART_API_KEY: ${{ secrets.DART_API_KEY }}
