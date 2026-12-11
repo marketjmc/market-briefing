@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Poll OpenDART and Naver News and send new items to Telegram."""
+"""Poll OpenDART and Google News and send new items to Telegram."""
 import argparse
 from datetime import datetime, timedelta
 from email.utils import parsedate_to_datetime
-import html
 import json
 import os
 from pathlib import Path
@@ -11,7 +10,7 @@ import re
 import sqlite3
 import sys
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile, is_zipfile
@@ -20,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 KST = ZoneInfo("Asia/Seoul")
 DART = "https://opendart.fss.or.kr/api/"
-NAVER = "https://openapi.naver.com/v1/search/news.json"
+GOOGLE_NEWS = "https://news.google.com/rss/search"
 TICKER = "199430"
 
 
@@ -83,30 +82,33 @@ def dart_items(db, key):
         page += 1
 
 
-def news_items(client_id, secret):
-    headers = {"X-Naver-Client-Id": client_id, "X-Naver-Client-Secret": secret}
-    items = {}
+def news_items():
+    params = {
+        "q": '("케이엔알시스템" OR "KNR시스템") when:7d',
+        "hl": "ko",
+        "gl": "KR",
+        "ceid": "KR:ko",
+    }
+    root = ET.fromstring(request("Google News", GOOGLE_NEWS, params))
+    channel = root.find("channel")
+    if channel is None:
+        raise RuntimeError("Google News RSS 채널을 찾지 못했습니다")
     cutoff = datetime.now(KST) - timedelta(days=7)
-    for query in ("케이엔알시스템", "KNR시스템"):
-        for start in range(1, 1000, 100):
-            params = dict(query=query, display=100, start=start, sort="date")
-            data = json.loads(request("Naver", NAVER, params, headers))
-            for row in data["items"]:
-                published = parsedate_to_datetime(row["pubDate"]).astimezone(KST)
-                if published < cutoff:
-                    return_to_next_query = True
-                    break
-                url = row.get("originallink") or row["link"]
-                parts = urlsplit(url)
-                if parts.scheme not in ("http", "https") or not parts.netloc:
-                    continue
-                identity = urlunsplit(parts._replace(fragment=""))
-                title = html.unescape(re.sub(r"</?b>", "", row["title"]))
-                items[identity] = (title, published.strftime("%Y-%m-%d %H:%M KST"), url)
-            else:
-                return_to_next_query = start + len(data["items"]) > data["total"] or not data["items"]
-            if return_to_next_query:
-                break
+    items = {}
+    for row in channel.findall("item"):
+        title = row.findtext("title")
+        url = row.findtext("link", "").strip()
+        date = row.findtext("pubDate")
+        if not title or not date or urlsplit(url).scheme != "https":
+            continue
+        try:
+            published = parsedate_to_datetime(date)
+        except ValueError:
+            continue
+        if published.tzinfo is None or published < cutoff:
+            continue
+        identity = row.findtext("guid") or url
+        items[identity] = (title, published.astimezone(KST).strftime("%Y-%m-%d %H:%M KST"), url)
     return items
 
 
@@ -139,7 +141,7 @@ def main():
     args = parser.parse_args()
     names = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
     if not args.test_telegram:
-        names.extend(["DART_API_KEY", "NAVER_CLIENT_ID", "NAVER_CLIENT_SECRET"])
+        names.append("DART_API_KEY")
     missing = [name for name in names if not os.environ.get(name)]
     if missing:
         sys.exit("환경 변수 필요: " + ", ".join(missing))
@@ -163,7 +165,7 @@ def main():
         """)
         sources = {
             "공시": lambda: dart_items(db, config["DART_API_KEY"]),
-            "뉴스": lambda: news_items(config["NAVER_CLIENT_ID"], config["NAVER_CLIENT_SECRET"]),
+            "뉴스": news_items,
         }
         failed = False
         for source, fetch in sources.items():
