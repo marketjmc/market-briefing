@@ -94,7 +94,7 @@ def dart_items(db, key, ticker):
 
 def news_items(query):
     params = {
-        "q": f"{query} when:7d",
+        "q": f"{query} when:1d",
         "hl": "ko",
         "gl": "KR",
         "ceid": "KR:ko",
@@ -103,7 +103,7 @@ def news_items(query):
     channel = root.find("channel")
     if channel is None:
         raise RuntimeError("Google News RSS 채널을 찾지 못했습니다")
-    cutoff = datetime.now(KST) - timedelta(days=7)
+    today = datetime.now(KST).date()
     items = {}
     for row in channel.findall("item"):
         title = row.findtext("title")
@@ -115,10 +115,13 @@ def news_items(query):
             published = parsedate_to_datetime(date)
         except ValueError:
             continue
-        if published.tzinfo is None or published < cutoff:
+        if published.tzinfo is None:
+            continue
+        published = published.astimezone(KST)
+        if published.date() != today:
             continue
         identity = row.findtext("guid") or url
-        items[identity] = (title, published.astimezone(KST).strftime("%Y-%m-%d %H:%M KST"), url)
+        items[identity] = (title, published.strftime("%Y-%m-%d %H:%M KST"), url)
     return items
 
 
