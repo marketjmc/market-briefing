@@ -152,6 +152,38 @@ def send(config, message):
         raise RuntimeError("Telegram 발송 실패")
 
 
+NEWS_IMPACT_RULES = (
+    ("호재 가능성", r"수주\s*(?:성공|확정)|수주$|(?:공급|판매|납품)\s*계약\s*(?:체결|확정)|흑자\s*전환|(?:영업이익|순이익)[^,，…]{0,16}(?:증가|급증|개선)|실적\s*개선|자사주\s*소각"),
+    ("악재 가능성", r"(?:공급|판매|납품)?\s*계약\s*(?:해지|취소)|적자\s*(?:전환|확대)|(?:영업이익|순이익)[^,，…]{0,16}(?:감소|급감)|실적\s*악화|거래\s*정지|상장\s*폐지|생산\s*중단"),
+)
+
+
+def news_impact(ticker, title):
+    aliases = {
+        TICKER: r"케이엔알시스템|KNR시스템",
+        "247540": r"에코프로비엠|에코프로\s*BM",
+        "011790": r"SKC|에스케이씨",
+    }
+    # Require the stock to be the named subject, not a secondary mention.
+    subject = re.match(
+        rf"^(?:\[[^\]]+\]\s*)*[\"“]?(?:{aliases[ticker]})[\"”]?(?:[,，:]|\s|의\s)",
+        title, re.IGNORECASE,
+    )
+    if not subject:
+        return "판단 보류 · 제목에서 해당 종목의 직접 이슈 확인 어려움"
+    headline = re.sub(r"\s+-\s+[^-]+$", "", title[subject.end():]).strip()
+    if re.search(r"\?|？|전망|가능성|기대|검토|추진|설\s*$|부인|미확정|무산|위기|목표", headline):
+        return "판단 보류 · 전망 또는 불확실한 표현 포함"
+    matches = [(label, re.search(pattern, headline)) for label, pattern in NEWS_IMPACT_RULES]
+    evidence = [(label, match[0].strip()) for label, match in matches if match]
+    if len(evidence) == 1:
+        label, clue = evidence[0]
+        return f"{label} · {clue}"
+    if evidence:
+        return "판단 보류 · 긍정·부정 단서가 함께 나옴"
+    return "판단 보류 · 뚜렷한 사업·실적 단서 없음"
+
+
 def deliver(db, config, ticker, source, items):
     state_key = source if ticker == TICKER else f"{ticker}:{source}"
     initial = not db.execute("SELECT 1 FROM settings WHERE name=?", (state_key,)).fetchone()
@@ -163,7 +195,11 @@ def deliver(db, config, ticker, source, items):
     for key, (title, date, url) in sorted(items.items(), key=lambda item: item[1][1]):
         if db.execute("SELECT 1 FROM seen WHERE source=? AND id=?", (state_key, key)).fetchone():
             continue
-        send(config, f"{STOCKS[ticker][0]} ({ticker}) · {source}\n{title[:500]}\n{date}\n{url}")
+        lines = [f"{STOCKS[ticker][0]} ({ticker}) · {source}", title[:500]]
+        if source in ("뉴스", "공식 홈페이지 뉴스"):
+            lines.append(f"주가 영향 참고(제목 기준) · {news_impact(ticker, title)}")
+        lines.extend((date, url))
+        send(config, "\n".join(lines))
         with db:
             db.execute("INSERT INTO seen VALUES (?, ?)", (state_key, key))
 
