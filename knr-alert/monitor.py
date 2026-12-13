@@ -250,8 +250,10 @@ def deliver(db, config, ticker, source, items):
             except Exception as exc:
                 print(f"{ticker} 기사 본문 확인 실패: {type(exc).__name__}", file=sys.stderr)
                 body = ""
-            basis = "본문 기준" if body else "제목 기준, 본문 확인 불가"
-            lines.append(f"주가 영향 참고({basis}) · {news_impact(ticker, title, body)}")
+            impact = news_impact(ticker, title, body)
+            if impact.startswith(("호재 가능성", "악재 가능성")):
+                basis = "본문 기준" if body else "제목 기준, 본문 확인 불가"
+                lines.append(f"주가 영향 참고({basis}) · {impact}")
         lines.extend((date, url))
         send(config, "\n".join(lines))
         with db:
