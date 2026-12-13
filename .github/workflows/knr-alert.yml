@@ -38,6 +38,9 @@ jobs:
           path: ${{ env.KNR_STATE_DIR }}/monitor.sqlite3
           key: knr-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: knr-state-v1-
+      - name: Install article parsers
+        if: inputs.test_telegram != true
+        run: python3 -m pip install googlenewsdecoder==0.1.7 trafilatura==2.0.0
       - name: Check news and filings
         if: inputs.test_telegram != true
         run: python3 knr-alert/monitor.py

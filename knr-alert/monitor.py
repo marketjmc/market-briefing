@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
@@ -153,20 +154,67 @@ def send(config, message):
 
 
 NEWS_IMPACT_RULES = (
-    ("호재 가능성", r"수주\s*(?:성공|확정)|수주$|(?:공급|판매|납품)\s*계약\s*(?:체결|확정)|흑자\s*전환|(?:영업이익|순이익)[^,，…]{0,16}(?:증가|급증|개선)|실적\s*개선|자사주\s*소각"),
+    ("호재 가능성", r"수주\s*(?:성공|확정)|수주(?:했|하였|했다|했다고)|수주$|(?:공급|판매|납품)\s*계약\s*(?:체결|확정)|흑자\s*전환|(?:영업이익|순이익)[^,，…]{0,16}(?:증가|급증|개선)|실적\s*개선|자사주\s*소각"),
     ("악재 가능성", r"(?:공급|판매|납품)?\s*계약\s*(?:해지|취소)|적자\s*(?:전환|확대)|(?:영업이익|순이익)[^,，…]{0,16}(?:감소|급감)|실적\s*악화|거래\s*정지|상장\s*폐지|생산\s*중단"),
 )
 
 
-def news_impact(ticker, title):
+def article_body(source, key, url):
+    """Fetch public article text with a short deadline per link."""
+    import trafilatura
+
+    if source == "공식 홈페이지 뉴스":
+        page = request(
+            "공식 홈페이지 기사", "http://www.knrsys.com/newsAllDetail",
+            body=urlencode({"boardIdx": key}).encode(),
+        )
+    else:
+        if urlsplit(url).hostname == "news.google.com":
+            result = subprocess.run(
+                [sys.executable, "-c",
+                 "import sys; from googlenewsdecoder import gnewsdecoder; "
+                 "print(gnewsdecoder(sys.argv[1]).get('decoded_url', ''))", url],
+                capture_output=True, text=True, timeout=8, check=True,
+            )
+            url = result.stdout.strip().splitlines()[-1] if result.stdout.strip() else ""
+        parsed = urlsplit(url)
+        if parsed.scheme not in ("https", "http") or not parsed.hostname:
+            return ""
+        with urlopen(Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=5) as response:
+            page = response.read(1_500_000)
+    return trafilatura.extract(page, include_comments=False) or ""
+
+
+def news_impact(ticker, title, body=""):
     aliases = {
         TICKER: r"케이엔알시스템|KNR시스템",
         "247540": r"에코프로비엠|에코프로\s*BM",
         "011790": r"SKC|에스케이씨",
     }
+    if body:
+        evidence = {}
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", body):
+            sentence = " ".join(sentence.split())
+            if not re.match(
+                rf"^(?:\[[^\]]+\]\s*)*(?:{aliases[ticker]})(?:은|는|이|가|의|[,，:]|\s)",
+                sentence, re.IGNORECASE,
+            ):
+                continue
+            result = news_impact(ticker, title=sentence)
+            if result.startswith(("호재 가능성", "악재 가능성")):
+                evidence.setdefault(result.split(" · ", 1)[0], sentence[:180])
+            elif "긍정·부정" in result:
+                return "판단 보류 · 본문에 긍정·부정 단서가 함께 나옴"
+        if len(evidence) == 1:
+            label, sentence = next(iter(evidence.items()))
+            return f"{label} · {sentence}"
+        if evidence:
+            return "판단 보류 · 본문에 긍정·부정 단서가 함께 나옴"
+        return "판단 보류 · 본문에서 해당 종목의 직접 사업·실적 단서를 확인하지 못함"
+
     # Require the stock to be the named subject, not a secondary mention.
     subject = re.match(
-        rf"^(?:\[[^\]]+\]\s*)*[\"“]?(?:{aliases[ticker]})[\"”]?(?:[,，:]|\s|의\s)",
+        rf"^(?:\[[^\]]+\]\s*)*[\"“]?(?:{aliases[ticker]})[\"”]?(?:[,，:]|\s|[은는이가의]\s)",
         title, re.IGNORECASE,
     )
     if not subject:
@@ -197,7 +245,13 @@ def deliver(db, config, ticker, source, items):
             continue
         lines = [f"{STOCKS[ticker][0]} ({ticker}) · {source}", title[:500]]
         if source in ("뉴스", "공식 홈페이지 뉴스"):
-            lines.append(f"주가 영향 참고(제목 기준) · {news_impact(ticker, title)}")
+            try:
+                body = article_body(source, key, url)
+            except Exception as exc:
+                print(f"{ticker} 기사 본문 확인 실패: {type(exc).__name__}", file=sys.stderr)
+                body = ""
+            basis = "본문 기준" if body else "제목 기준, 본문 확인 불가"
+            lines.append(f"주가 영향 참고({basis}) · {news_impact(ticker, title, body)}")
         lines.extend((date, url))
         send(config, "\n".join(lines))
         with db:
