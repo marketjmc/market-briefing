@@ -276,7 +276,10 @@ def send_close_thresholds(db, config, now):
 
     url = "https://fchart.stock.naver.com/sise.nhn"
     params = dict(symbol=TICKER, timeframe="day", count=40, requestType=0)
-    root = ET.fromstring(request("네이버 금융 일봉", url, params))
+    xml = request("네이버 금융 일봉", url, params)
+    if re.search(br"encoding\s*=\s*[\x22\x27]euc-kr[\x22\x27]", xml[:128], re.IGNORECASE):
+        xml = xml.decode("euc-kr")
+    root = ET.fromstring(xml)
     rows = {}
     for item in root.findall(".//item"):
         raw_date, _, _, _, close, volume = item.attrib["data"].split("|")
