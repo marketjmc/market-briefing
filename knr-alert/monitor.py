@@ -25,9 +25,9 @@ DART = "https://opendart.fss.or.kr/api/"
 GOOGLE_NEWS = "https://news.google.com/rss/search"
 TICKER = "199430"
 STOCKS = {
-    TICKER: ("케이엔알시스템", '("케이엔알시스템" OR "KNR시스템")'),
-    "247540": ("에코프로비엠", '"에코프로비엠"'),
-    "011790": ("SKC", '("SKC" OR "에스케이씨")'),
+    TICKER: ("케이엔알시스템", ('"케이엔알시스템"', '"KNR시스템"')),
+    "247540": ("에코프로비엠", ('"에코프로비엠"',)),
+    "011790": ("SKC", ('"SKC"', '"에스케이씨"')),
 }
 
 
@@ -93,7 +93,19 @@ def dart_items(db, key, ticker):
         page += 1
 
 
-def news_items(query):
+def news_items(queries):
+    items = {}
+    for query in queries:
+        try:
+            items.update(news_items_for_query(query))
+        except (RuntimeError, ET.ParseError) as exc:
+            print(f"Google 뉴스 검색 오류 ({query}): {exc}", file=sys.stderr)
+            if not items and query == queries[-1]:
+                raise
+    return items
+
+
+def news_items_for_query(query):
     params = {
         "q": f"{query} when:1d",
         "hl": "ko",
@@ -239,7 +251,8 @@ def deliver(db, config, ticker, source, items):
         with db:
             db.executemany("INSERT INTO seen VALUES (?, ?)", ((state_key, key) for key in items))
             db.execute("INSERT INTO settings VALUES (?, 'ready')", (state_key,))
-        return
+        return 0
+    sent = 0
     for key, (title, date, url) in sorted(items.items(), key=lambda item: item[1][1]):
         if db.execute("SELECT 1 FROM seen WHERE source=? AND id=?", (state_key, key)).fetchone():
             continue
@@ -258,6 +271,8 @@ def deliver(db, config, ticker, source, items):
         send(config, "\n".join(lines))
         with db:
             db.execute("INSERT INTO seen VALUES (?, ?)", (state_key, key))
+        sent += 1
+    return sent
 
 
 def next_session_thresholds(rows):
@@ -344,7 +359,9 @@ def main():
         failed = False
         for (ticker, source), fetch in sources.items():
             try:
-                deliver(db, config, ticker, source, fetch())
+                items = fetch()
+                sent = deliver(db, config, ticker, source, items)
+                print(f"{ticker} {source}: 조회 {len(items)}건, 발송 {sent}건")
             except Exception as exc:
                 detail = str(exc) if type(exc) is RuntimeError else type(exc).__name__
                 print(f"{ticker} {source} 조회·발송 오류: {detail}", file=sys.stderr)
