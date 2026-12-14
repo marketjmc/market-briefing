@@ -2,7 +2,7 @@ name: KNR news and filings
 
 on:
   schedule:
-    - cron: '3,13,23,33,43,53 * * * *'
+    - cron: '7-57/10 * * * *'
   workflow_dispatch:
     inputs:
       test_telegram:
