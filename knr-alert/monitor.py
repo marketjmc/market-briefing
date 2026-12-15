@@ -93,7 +93,7 @@ def dart_items(db, key, ticker):
         page += 1
 
 
-def news_items(queries):
+def news_items(ticker, queries):
     items = {}
     for query in queries:
         try:
@@ -102,6 +102,12 @@ def news_items(queries):
             print(f"Google 뉴스 검색 오류 ({query}): {exc}", file=sys.stderr)
             if not items and query == queries[-1]:
                 raise
+    if ticker == "247540":
+        items = {
+            key: item for key, item in items.items()
+            if re.search(r"에코프로\s*(?:비엠|BM(?![A-Za-z]))",
+                         item[0].rsplit(" - ", 1)[0], re.IGNORECASE)
+        }
     return items
 
 
@@ -355,7 +361,7 @@ def main():
         sources = {(TICKER, "공식 홈페이지 뉴스"): company_news_items}
         for ticker, (_, query) in STOCKS.items():
             sources[ticker, "공시"] = partial(dart_items, db, config["DART_API_KEY"], ticker)
-            sources[ticker, "뉴스"] = partial(news_items, query)
+            sources[ticker, "뉴스"] = partial(news_items, ticker, query)
         failed = False
         for (ticker, source), fetch in sources.items():
             try:
