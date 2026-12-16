@@ -12,6 +12,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from time import sleep
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -31,16 +32,23 @@ STOCKS = {
 }
 
 
-def request(service, url, params=None, headers=None, body=None):
+def request(service, url, params=None, headers=None, body=None, *, retry_delays=()):
     if params:
         url += "?" + urlencode(params)
-    try:
-        with urlopen(Request(url, headers=headers or {}, data=body), timeout=20) as response:
-            return response.read()
-    except HTTPError as exc:
-        raise RuntimeError(f"{service} HTTP {exc.code}") from None
-    except (URLError, TimeoutError):
-        raise RuntimeError(f"{service} 접속 실패") from None
+    req = Request(url, headers=headers or {}, data=body)
+    delays = iter(retry_delays)
+    while True:
+        try:
+            with urlopen(req, timeout=20) as response:
+                return response.read()
+        except HTTPError as exc:
+            delay = next(delays, None) if exc.code == 503 else None
+            if delay is None:
+                raise RuntimeError(f"{service} HTTP {exc.code}") from None
+            exc.close()
+            sleep(delay)
+        except (URLError, TimeoutError):
+            raise RuntimeError(f"{service} 접속 실패") from None
 
 
 def dart_items(db, key, ticker):
@@ -95,13 +103,17 @@ def dart_items(db, key, ticker):
 
 def news_items(ticker, queries):
     items = {}
+    last_error = None
+    succeeded = False
     for query in queries:
         try:
             items.update(news_items_for_query(query))
+            succeeded = True
         except (RuntimeError, ET.ParseError) as exc:
             print(f"Google 뉴스 검색 오류 ({query}): {exc}", file=sys.stderr)
-            if not items and query == queries[-1]:
-                raise
+            last_error = exc
+    if not succeeded and last_error is not None:
+        raise last_error
     if ticker == "247540":
         items = {
             key: item for key, item in items.items()
@@ -118,7 +130,7 @@ def news_items_for_query(query):
         "gl": "KR",
         "ceid": "KR:ko",
     }
-    root = ET.fromstring(request("Google News", GOOGLE_NEWS, params))
+    root = ET.fromstring(request("Google News", GOOGLE_NEWS, params, retry_delays=(2, 4)))
     channel = root.find("channel")
     if channel is None:
         raise RuntimeError("Google News RSS 채널을 찾지 못했습니다")
