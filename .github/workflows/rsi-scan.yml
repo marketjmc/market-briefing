@@ -1,0 +1,38 @@
+name: Daily RSI2 scan
+on:
+  schedule:
+    - cron: '30 7 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: daily-rsi2
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache/restore@v4
+        with:
+          path: rsi-state
+          key: rsi-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: rsi-state-v1-
+      - run: pip install pykrx pandas requests
+      - run: python rsi-scan/scan.py
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: rsi-state
+          key: rsi-state-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rsi-results
+          path: rsi-results.csv
