@@ -4,6 +4,7 @@ import pandas as pd
 import requests
 import FinanceDataReader as fdr
 import xml.etree.ElementTree as ET
+import re
 
 now=dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
 end=now.date() if now.hour>=16 else now.date()-dt.timedelta(days=1)
@@ -12,7 +13,16 @@ def history(code):
         try:
             res=requests.get("https://fchart.stock.naver.com/sise.nhn",params={"symbol":code,"timeframe":"day","count":300,"requestType":0},headers={"User-Agent":"Mozilla/5.0"},timeout=20)
             res.raise_for_status()
-            data=[x.attrib["data"].split("|") for x in ET.fromstring(res.content).findall(".//item")]
+            raw=res.content
+            try:
+                root=ET.fromstring(raw)
+            except (ValueError, ET.ParseError):
+                match=re.search(br'encoding=["\']([^"\']+)["\']',raw[:200],re.I)
+                encoding=match.group(1).decode("ascii") if match else "cp949"
+                decoded=raw.decode(encoding)
+                decoded=re.sub(r'^\s*<\?xml[^?]*\?>','',decoded)
+                root=ET.fromstring(decoded)
+            data=[x.attrib["data"].split("|") for x in root.findall(".//item")]
             if not data: raise ValueError("empty chart")
             f=pd.DataFrame(data,columns=["day","open","high","low","close","volume"])
             f=f[f.day<=end.strftime("%Y%m%d")].sort_values("day").drop_duplicates("day")
