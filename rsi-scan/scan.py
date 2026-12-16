@@ -37,9 +37,10 @@ def rsi(s):
     return 100*u/(u+v) if u+v else 50
 rows=[]
 for ticker,f in df.groupby("ticker"):
-    if f.iloc[-1].day!=latest or f.iloc[-1].volume<=0 or len(f)<30: continue
+    if f.iloc[-1].day!=latest or f.iloc[-1].volume<=0 or len(f)<200: continue
     if not ticker.endswith("0"): continue
     s=f.close
+    if s.iloc[-1] <= s.tail(200).mean(): continue
     score=rsi(s)
     if score>4 or pd.isna(score): continue
     name=stock.get_market_ticker_name(ticker)
@@ -48,7 +49,7 @@ for ticker,f in df.groupby("ticker"):
 rows.sort(key=lambda r:r["rsi"])
 out=pd.DataFrame(rows,columns=["ticker","name","close","rsi","change","value","ma200"])
 out.to_csv("rsi-results.csv",index=False,encoding="utf-8-sig")
-msg=f"RSI(2) ≤ 4 | {latest} 종가 | {len(rows)}종목\n수정주가 미적용 / 보통주 추정 필터\n"
+msg=f"RSI(2) ≤ 4 / 종가 > MA200 | {latest} 종가 | {len(rows)}종목\n수정주가 미적용 / 보통주 추정 필터\n"
 lines=[f"{r['name']} ({r['ticker']}) {r['close']:,}원 | RSI {r['rsi']:.2f} | {r['change']:+.2f}% | 거래대금 {r['value']/1e8:.1f}억" for r in rows]
 url="https://api.telegram.org/bot"+os.environ["TELEGRAM_BOT_TOKEN"]+"/sendMessage"
 for i in range(0,max(1,len(lines)),25):
