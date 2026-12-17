@@ -20,8 +20,24 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - uses: actions/cache/restore@v4
+        with:
+          path: rsi-state-v2
+          key: rsi-bars-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: rsi-bars-v2-
       - run: pip install finance-datareader pandas requests
       - run: python rsi-scan/scan.py
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: rsi-state-v2
+          key: rsi-bars-v2-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rsi-daily-backup
+          path: rsi-state-v2/*.csv
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
