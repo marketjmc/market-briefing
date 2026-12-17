@@ -12,7 +12,7 @@ import re
 import sqlite3
 import subprocess
 import sys
-from time import sleep
+from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -32,21 +32,62 @@ STOCKS = {
 }
 
 
-def request(service, url, params=None, headers=None, body=None, *, retry_delays=()):
+def retry_after_seconds(value):
+    value = (value or "").strip()
+    try:
+        if re.fullmatch(r"[0-9]+", value):
+            return int(value)
+        if value:
+            when = parsedate_to_datetime(value)
+            if when.tzinfo is not None:
+                return max(0, (when - datetime.now(KST)).total_seconds())
+    except (ValueError, TypeError, OverflowError):
+        pass
+    return 0
+
+
+class NewsRetry:
+    """Share Google's cooldown across all RSS queries in one workflow run."""
+
+    def __init__(self):
+        self.resume_at = 0
+        self.wait_left = 60  # Leave time for filings and saving state in the 5-minute job.
+
+    def defer(self, error, backoff):
+        # Even a final failure may require a cooldown before the next query.
+        requested = retry_after_seconds((error.headers or {}).get("Retry-After"))
+        delay = max(backoff if backoff is not None else 4, requested)
+        self.resume_at = monotonic() + delay if delay <= self.wait_left else None
+        return backoff is not None and self.resume_at is not None
+
+    def wait(self):
+        if self.resume_at is None:
+            raise RuntimeError("Google News 대기 한도 초과, 다음 실행에서 다시 조회")
+        delay = self.resume_at - monotonic()
+        if delay > 0:
+            sleep(delay)
+            self.wait_left -= delay
+
+
+def request(service, url, params=None, headers=None, body=None, *, news_retry=None):
     if params:
         url += "?" + urlencode(params)
     req = Request(url, headers=headers or {}, data=body)
-    delays = iter(retry_delays)
+    delays = iter((2, 4))
+    timeout = 20
     while True:
+        if news_retry:
+            news_retry.wait()
         try:
-            with urlopen(req, timeout=20) as response:
+            with urlopen(req, timeout=timeout) as response:
                 return response.read()
         except HTTPError as exc:
-            delay = next(delays, None) if exc.code == 503 else None
-            if delay is None:
-                raise RuntimeError(f"{service} HTTP {exc.code}") from None
             exc.close()
-            sleep(delay)
+            if news_retry and exc.code in (429, 503) and news_retry.defer(exc, next(delays, None)):
+                timeout = 8
+                print(f"{service} HTTP {exc.code}, 대기 후 재시도", file=sys.stderr)
+                continue
+            raise RuntimeError(f"{service} HTTP {exc.code}") from None
         except (URLError, TimeoutError):
             raise RuntimeError(f"{service} 접속 실패") from None
 
@@ -101,13 +142,13 @@ def dart_items(db, key, ticker):
         page += 1
 
 
-def news_items(ticker, queries):
+def news_items(ticker, queries, retry):
     items = {}
     last_error = None
     succeeded = False
     for query in queries:
         try:
-            items.update(news_items_for_query(query))
+            items.update(news_items_for_query(query, retry))
             succeeded = True
         except (RuntimeError, ET.ParseError) as exc:
             print(f"Google 뉴스 검색 오류 ({query}): {exc}", file=sys.stderr)
@@ -123,14 +164,14 @@ def news_items(ticker, queries):
     return items
 
 
-def news_items_for_query(query):
+def news_items_for_query(query, retry):
     params = {
         "q": f"{query} when:1d",
         "hl": "ko",
         "gl": "KR",
         "ceid": "KR:ko",
     }
-    root = ET.fromstring(request("Google News", GOOGLE_NEWS, params, retry_delays=(2, 4)))
+    root = ET.fromstring(request("Google News", GOOGLE_NEWS, params, news_retry=retry))
     channel = root.find("channel")
     if channel is None:
         raise RuntimeError("Google News RSS 채널을 찾지 못했습니다")
@@ -371,9 +412,10 @@ def main():
             CREATE TABLE IF NOT EXISTS seen (source TEXT, id TEXT, PRIMARY KEY(source, id));
         """)
         sources = {(TICKER, "공식 홈페이지 뉴스"): company_news_items}
+        retry = NewsRetry()
         for ticker, (_, query) in STOCKS.items():
             sources[ticker, "공시"] = partial(dart_items, db, config["DART_API_KEY"], ticker)
-            sources[ticker, "뉴스"] = partial(news_items, ticker, query)
+            sources[ticker, "뉴스"] = partial(news_items, ticker, query, retry)
         failed = False
         for (ticker, source), fetch in sources.items():
             try:
