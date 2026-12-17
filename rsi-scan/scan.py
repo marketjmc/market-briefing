@@ -5,13 +5,15 @@ import requests
 import FinanceDataReader as fdr
 import xml.etree.ElementTree as ET
 import re
+from pathlib import Path
+state=Path('rsi-state-v2'); state.mkdir(exist_ok=True)
 
 now=dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))
 end=now.date() if now.hour>=16 else now.date()-dt.timedelta(days=1)
-def history(code):
+def fetch_history(code,count=300):
     for attempt in range(3):
         try:
-            res=requests.get("https://fchart.stock.naver.com/sise.nhn",params={"symbol":code,"timeframe":"day","count":300,"requestType":0},headers={"User-Agent":"Mozilla/5.0"},timeout=20)
+            res=requests.get("https://fchart.stock.naver.com/sise.nhn",params={"symbol":code,"timeframe":"day","count":count,"requestType":0},headers={"User-Agent":"Mozilla/5.0"},timeout=20)
             res.raise_for_status()
             raw=res.content
             try:
@@ -32,6 +34,34 @@ def history(code):
         except Exception:
             if attempt==2: raise
             time.sleep(2**attempt)
+def history(code, target=None):
+    path=state/(code+".csv")
+    old=None
+    if path.exists():
+        try:
+            old=pd.read_csv(path,dtype={"day":str})
+            if old.empty or not {"day","close","volume"}.issubset(old.columns): old=None
+        except Exception: old=None
+    if old is not None and target and old.iloc[-1].day==target:
+        return old
+    count=300
+    if old is not None:
+        gap=(end-dt.datetime.strptime(old.iloc[-1].day,"%Y%m%d").date()).days
+        count=min(300,max(10,gap+7))
+    fresh=fetch_history(code,count)
+    if fresh.empty: raise ValueError("empty dated chart")
+    if old is not None and count<300:
+        overlap=old.merge(fresh,on="day",suffixes=("_old","_new"))
+        if overlap.empty or (overlap.close_old!=overlap.close_new).any():
+            fresh=fetch_history(code,300)
+            old=None
+    if old is not None and count<300:
+        fresh=pd.concat([old,fresh]).drop_duplicates("day",keep="last")
+    fresh=fresh.sort_values("day").tail(300)
+    tmp=path.with_suffix(".tmp")
+    fresh.to_csv(tmp,index=False)
+    tmp.replace(path)
+    return fresh
 def rsi(s):
     a=s.diff().dropna()
     g=a.clip(lower=0); l=-a.clip(upper=0)
@@ -46,8 +76,9 @@ universe=[(str(x.Code).zfill(6),str(x.Name)) for x in listing.itertuples() if st
 def scan(item):
     code,name=item
     try:
-        f=history(code)
-        if len(f)<200 or f.iloc[-1].day!=latest or f.iloc[-1].volume<=0: return None,None
+        f=history(code,latest)
+        if f.iloc[-1].day!=latest: return None,(code,'stale or suspended chart')
+        if len(f)<200 or f.iloc[-1].volume<=0: return None,None
         s=f.close
         ma=s.tail(200).mean()
         if s.iloc[-1]<=ma: return None,None
