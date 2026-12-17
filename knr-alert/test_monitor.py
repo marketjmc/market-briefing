@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import call, patch
 from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlsplit
 
 import monitor
 
@@ -112,11 +113,48 @@ class NewsRetryTests(unittest.TestCase):
             for _ in range(2):
                 self.open.side_effect = [
                     error(429), BytesIO(article), BytesIO(article),
-                    BytesIO(empty), BytesIO(empty), BytesIO(empty),
+                    BytesIO(empty), BytesIO(empty), BytesIO(empty), BytesIO(empty),
                 ]
                 self.assertEqual(monitor.main(), 0)
         self.send.assert_called_once()
         self.assertIn("KNR시스템 뉴스", self.send.call_args.args[1])
+
+    def test_il_news_filters_titles_and_sends_only_new_matches(self):
+        self.mock_workflow()
+        ticker = monitor.IL_TICKER
+        now = datetime(2026, 12, 17, 13, tzinfo=monitor.KST)
+        titles = {"historic": "아이엘사이언스, 사업 확대"}
+        searches = []
+
+        def feed(request, timeout):
+            query, = parse_qs(urlsplit(request.full_url).query)["q"]
+            searches.append(query)
+            if '"아이엘"' not in query:
+                return BytesIO(b"<rss><channel/></rss>")
+            items = "".join(
+                f"<item><title>{title}</title><link>https://example.invalid/{key}</link>"
+                f"<pubDate>{format_datetime(now)}</pubDate></item>"
+                for key, title in titles.items()
+            )
+            return BytesIO(f"<rss><channel>{items}</channel></rss>".encode())
+
+        self.open.side_effect = feed
+        with patch.object(monitor, "datetime") as clock:
+            clock.now.return_value = now
+            self.assertEqual(monitor.main(), 0)
+            self.send.assert_not_called()
+            self.assertIn('"아이엘" OR "아이엘사이언스" when:1d', searches)
+            self.assertIn(ticker, [args.args[2] for args in self.filings.call_args_list])
+            titles.update({
+                "new": "아이엘이 공급 계약 체결",
+                "different_company": "아이엘로보틱스, 공급 계약 체결",
+                "publisher_only": "공급 계약 체결 - 아이엘",
+            })
+            self.assertEqual(monitor.main(), 0)
+            self.assertEqual(monitor.main(), 0)
+        self.send.assert_called_once()
+        self.assertIn(f"아이엘 ({ticker}) · 뉴스", self.send.call_args.args[1])
+        self.assertIn("호재 가능성", self.send.call_args.args[1])
 
 
 if __name__ == "__main__":

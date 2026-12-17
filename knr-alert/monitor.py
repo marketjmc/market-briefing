@@ -25,10 +25,13 @@ KST = ZoneInfo("Asia/Seoul")
 DART = "https://opendart.fss.or.kr/api/"
 GOOGLE_NEWS = "https://news.google.com/rss/search"
 TICKER = "199430"
+IL_TICKER = "307180"
+IL_NAME_PATTERN = r"아이엘(?:사이언스)?"
 STOCKS = {
     TICKER: ("케이엔알시스템", ('"케이엔알시스템"', '"KNR시스템"')),
     "247540": ("에코프로비엠", ('"에코프로비엠"',)),
     "011790": ("SKC", ('"SKC"', '"에스케이씨"')),
+    IL_TICKER: ("아이엘", ('"아이엘" OR "아이엘사이언스"',)),
 }
 
 
@@ -161,6 +164,12 @@ def news_items(ticker, queries, retry):
             if re.search(r"에코프로\s*(?:비엠|BM(?![A-Za-z]))",
                          item[0].rsplit(" - ", 1)[0], re.IGNORECASE)
         }
+    if ticker == IL_TICKER:
+        # Match the listed company's name, including common Korean particles.
+        name = (rf"(?<![가-힣A-Za-z0-9]){IL_NAME_PATTERN}"
+                r"(?:에서|[은는이가의도과와에을를])?(?![가-힣A-Za-z0-9])")
+        items = {key: item for key, item in items.items()
+                 if re.search(name, item[0].rsplit(" - ", 1)[0])}
     return items
 
 
@@ -261,6 +270,7 @@ def news_impact(ticker, title, body=""):
         TICKER: r"케이엔알시스템|KNR시스템",
         "247540": r"에코프로비엠|에코프로\s*BM",
         "011790": r"SKC|에스케이씨",
+        IL_TICKER: IL_NAME_PATTERN,
     }
     if body:
         evidence = {}
