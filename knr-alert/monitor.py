@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Poll OpenDART and Google News and send new items to Telegram."""
+"""Poll news and OpenDART filings and send new items to Telegram."""
 import argparse
 from functools import partial
 from datetime import datetime, timedelta
@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 KST = ZoneInfo("Asia/Seoul")
 DART = "https://opendart.fss.or.kr/api/"
 GOOGLE_NEWS = "https://news.google.com/rss/search"
+NAVER_STOCK_NEWS = "https://m.stock.naver.com/api/news/stock/"
 TICKER = "199430"
 IL_TICKER = "307180"
 IL_NAME_PATTERN = r"아이엘(?:사이언스)?"
@@ -50,44 +51,45 @@ def retry_after_seconds(value):
 
 
 class NewsRetry:
-    """Share Google's cooldown across all RSS queries in one workflow run."""
+    """Share Google's cooldown and time budget across a workflow run."""
 
     def __init__(self):
         self.resume_at = 0
-        self.wait_left = 60  # Leave time for filings and saving state in the 5-minute job.
+        self.deadline = monotonic() + 60
 
     def defer(self, error, backoff):
         # Even a final failure may require a cooldown before the next query.
         requested = retry_after_seconds((error.headers or {}).get("Retry-After"))
         delay = max(backoff if backoff is not None else 4, requested)
-        self.resume_at = monotonic() + delay if delay <= self.wait_left else None
+        resume_at = monotonic() + delay
+        self.resume_at = resume_at if resume_at < self.deadline else None
         return backoff is not None and self.resume_at is not None
 
     def wait(self):
-        if self.resume_at is None:
-            raise RuntimeError("Google News 대기 한도 초과, 다음 실행에서 다시 조회")
+        if self.resume_at is None or monotonic() >= self.deadline:
+            raise RuntimeError("Google News 조회 시간 한도 초과")
         delay = self.resume_at - monotonic()
         if delay > 0:
             sleep(delay)
-            self.wait_left -= delay
+        remaining = self.deadline - monotonic()
+        if remaining <= 0:
+            raise RuntimeError("Google News 조회 시간 한도 초과")
+        return remaining
 
 
-def request(service, url, params=None, headers=None, body=None, *, news_retry=None):
+def request(service, url, params=None, headers=None, body=None, *, news_retry=None, timeout=20):
     if params:
         url += "?" + urlencode(params)
     req = Request(url, headers=headers or {}, data=body)
     delays = iter((2, 4))
-    timeout = 20
     while True:
-        if news_retry:
-            news_retry.wait()
+        attempt_timeout = min(timeout, news_retry.wait()) if news_retry else timeout
         try:
-            with urlopen(req, timeout=timeout) as response:
+            with urlopen(req, timeout=attempt_timeout) as response:
                 return response.read()
         except HTTPError as exc:
             exc.close()
             if news_retry and exc.code in (429, 503) and news_retry.defer(exc, next(delays, None)):
-                timeout = 8
                 print(f"{service} HTTP {exc.code}, 대기 후 재시도", file=sys.stderr)
                 continue
             raise RuntimeError(f"{service} HTTP {exc.code}") from None
@@ -157,7 +159,11 @@ def news_items(ticker, queries, retry):
             print(f"Google 뉴스 검색 오류 ({query}): {exc}", file=sys.stderr)
             last_error = exc
     if not succeeded and last_error is not None:
-        raise last_error
+        try:
+            items = naver_news_items(ticker)
+        except RuntimeError as exc:
+            raise RuntimeError(f"{last_error} / 네이버 증권 대체 조회 실패: {exc}") from None
+        print(f"{ticker} Google 뉴스 조회 실패로 네이버 증권 뉴스 사용", file=sys.stderr)
     if ticker == "247540":
         items = {
             key: item for key, item in items.items()
@@ -173,6 +179,39 @@ def news_items(ticker, queries, retry):
     return items
 
 
+def naver_news_items(ticker):
+    raw = request("네이버 증권 뉴스", NAVER_STOCK_NEWS + ticker,
+                  {"pageSize": 20, "page": 1}, timeout=8)
+    try:
+        groups = json.loads(raw)
+    except ValueError:
+        raise RuntimeError("뉴스 목록을 JSON으로 읽지 못했습니다") from None
+    if not isinstance(groups, list):
+        raise RuntimeError("뉴스 목록 응답 형식이 변경됐습니다")
+    today = datetime.now(KST).date()
+    items = {}
+    for group in groups:
+        if not isinstance(group, dict) or not isinstance(group.get("items"), list):
+            raise RuntimeError("뉴스 목록 응답 형식이 변경됐습니다")
+        for row in group["items"]:
+            if not isinstance(row, dict):
+                raise RuntimeError("기사 응답 형식이 변경됐습니다")
+            url = row.get("mobileNewsUrl") or ""
+            match = re.fullmatch(r"https://n\.news\.naver\.com/mnews/article/(\d+)/(\d+)", url)
+            title = unescape(row.get("titleFull") or row.get("title") or "").strip()
+            if not match or not title:
+                continue
+            try:
+                published = datetime.strptime(row.get("datetime") or "", "%Y%m%d%H%M")
+            except ValueError:
+                continue
+            if published.date() == today:
+                identity = f"naver:{match[1]}/{match[2]}"
+                office = unescape(row.get("officeName") or "네이버 증권")
+                items[identity] = (f"{title} - {office}", published.strftime("%Y-%m-%d %H:%M KST"), url)
+    return items
+
+
 def news_items_for_query(query, retry):
     params = {
         "q": f"{query} when:1d",
@@ -180,7 +219,7 @@ def news_items_for_query(query, retry):
         "gl": "KR",
         "ceid": "KR:ko",
     }
-    root = ET.fromstring(request("Google News", GOOGLE_NEWS, params, news_retry=retry))
+    root = ET.fromstring(request("Google News", GOOGLE_NEWS, params, news_retry=retry, timeout=8))
     channel = root.find("channel")
     if channel is None:
         raise RuntimeError("Google News RSS 채널을 찾지 못했습니다")
@@ -316,16 +355,40 @@ def news_impact(ticker, title, body=""):
 def deliver(db, config, ticker, source, items):
     state_key = source if ticker == TICKER else f"{ticker}:{source}"
     initial = not db.execute("SELECT 1 FROM settings WHERE name=?", (state_key,)).fetchone()
-    if initial:
+    title_index = f"{state_key}:titles"
+    news = source == "뉴스"
+
+    def seen_keys(key, title, date):
+        keys = [(state_key, key)]
+        if news:
+            headline = " ".join(unescape(title).rsplit(" - ", 1)[0].split()).casefold()
+            keys.append((title_index, f"{date[:10]}:{headline}"))
+        return keys
+
+    # Older caches only have Google article IDs. Seed the first Naver batch if
+    # it arrives before we have had a chance to index any Google headlines.
+    seed_fallback = (
+        news and items and all(key.startswith("naver:") for key in items)
+        and not db.execute("SELECT 1 FROM settings WHERE name=?", (title_index,)).fetchone()
+    )
+    if initial or seed_fallback:
         with db:
-            db.executemany("INSERT INTO seen VALUES (?, ?)", ((state_key, key) for key in items))
-            db.execute("INSERT INTO settings VALUES (?, 'ready')", (state_key,))
+            for key, (title, date, _) in items.items():
+                db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?)", seen_keys(key, title, date))
+            db.execute("INSERT OR IGNORE INTO settings VALUES (?, 'ready')", (state_key,))
+            if news:
+                db.execute("INSERT OR IGNORE INTO settings VALUES (?, 'ready')", (title_index,))
         return 0
     sent = 0
     for key, (title, date, url) in sorted(items.items(), key=lambda item: item[1][1]):
-        if db.execute("SELECT 1 FROM seen WHERE source=? AND id=?", (state_key, key)).fetchone():
+        keys = seen_keys(key, title, date)
+        if any(db.execute("SELECT 1 FROM seen WHERE source=? AND id=?", pair).fetchone()
+               for pair in keys):
+            with db:
+                db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?)", keys)
             continue
-        lines = [f"{STOCKS[ticker][0]} ({ticker}) · {source}", title[:500]]
+        label = "뉴스 · 네이버 증권" if news and key.startswith("naver:") else source
+        lines = [f"{STOCKS[ticker][0]} ({ticker}) · {label}", title[:500]]
         if source in ("뉴스", "공식 홈페이지 뉴스"):
             try:
                 body = article_body(source, key, url)
@@ -339,8 +402,11 @@ def deliver(db, config, ticker, source, items):
         lines.extend((date, url))
         send(config, "\n".join(lines))
         with db:
-            db.execute("INSERT INTO seen VALUES (?, ?)", (state_key, key))
+            db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?)", keys)
         sent += 1
+    if news and items:
+        with db:
+            db.execute("INSERT OR IGNORE INTO settings VALUES (?, 'ready')", (title_index,))
     return sent
 
 

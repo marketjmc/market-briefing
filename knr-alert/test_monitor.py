@@ -2,6 +2,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from io import BytesIO, StringIO
+import json
 import os
 from tempfile import TemporaryDirectory
 import unittest
@@ -19,11 +20,15 @@ def error(code, retry_after=None):
 
 class NewsRetryTests(unittest.TestCase):
     def setUp(self):
+        self.now = 100
+        self.enterContext(patch.object(monitor, "monotonic", side_effect=lambda: self.now))
         self.retry = monitor.NewsRetry()
         self.open = self.enterContext(patch.object(monitor, "urlopen"))
-        self.sleep = self.enterContext(patch.object(monitor, "sleep"))
-        self.enterContext(patch.object(monitor, "monotonic", return_value=100))
+        self.sleep = self.enterContext(patch.object(monitor, "sleep", side_effect=self.advance_clock))
         self.enterContext(redirect_stderr(StringIO()))
+
+    def advance_clock(self, seconds):
+        self.now += seconds
 
     def fetch(self):
         return monitor.news_items_for_query('"SKC"', self.retry)
@@ -60,7 +65,7 @@ class NewsRetryTests(unittest.TestCase):
         self.open.side_effect = [error(429, "45"), error(503, "20")]
         with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
             self.fetch()
-        with self.assertRaisesRegex(RuntimeError, "대기 한도"):
+        with self.assertRaisesRegex(RuntimeError, "시간 한도"):
             self.fetch()
         self.sleep.assert_called_once_with(45)
         self.assertEqual(self.open.call_count, 2)
@@ -90,12 +95,70 @@ class NewsRetryTests(unittest.TestCase):
 
     def test_long_cooldown_does_not_block_filings(self):
         self.mock_workflow()
-        self.open.side_effect = error(429, "3600")
+        def feed(request, timeout):
+            if request.full_url.startswith(monitor.NAVER_STOCK_NEWS):
+                raise error(503)
+            raise error(429, "3600")
+
+        self.open.side_effect = feed
         self.assertEqual(monitor.main(), 1)
         self.assertEqual(self.filings.call_count, len(monitor.STOCKS))
-        self.open.assert_called_once()
+        self.assertEqual(self.open.call_count, 1 + len(monitor.STOCKS))
         self.sleep.assert_not_called()
         self.send.assert_not_called()
+
+    def test_network_time_counts_against_google_budget(self):
+        def unavailable(request, timeout):
+            self.advance_clock(30)
+            raise error(503)
+
+        self.open.side_effect = unavailable
+        with self.assertRaisesRegex(RuntimeError, "HTTP 503"):
+            self.fetch()
+        with self.assertRaisesRegex(RuntimeError, "시간 한도"):
+            self.fetch()
+        self.assertEqual(self.open.call_count, 2)
+
+    def test_naver_fallback_and_google_recovery_do_not_duplicate_news(self):
+        self.mock_workflow()
+        now = datetime(2026, 12, 17, 13, tzinfo=monitor.KST)
+        title = "아이엘, 공급 계약 체결"
+        row = {
+            "titleFull": title, "datetime": "202612171251", "officeName": "테스트신문",
+            "mobileNewsUrl": "https://n.news.naver.com/mnews/article/001/0000000001",
+        }
+        older = dict(row, titleFull="아이엘, 과거 뉴스", datetime="202612161251",
+                     mobileNewsUrl="https://n.news.naver.com/mnews/article/001/0000000002")
+        empty = b"<rss><channel/></rss>"
+        article = (
+            f"<rss><channel><item><title>{title} - 테스트신문</title>"
+            "<link>https://news.google.com/rss/articles/example</link>"
+            f"<pubDate>{format_datetime(now)}</pubDate></item></channel></rss>"
+        ).encode()
+        self.open.side_effect = lambda *args, **kwargs: BytesIO(empty)
+        self.assertEqual(monitor.main(), 0)
+
+        def blocked(request, timeout):
+            if request.full_url.startswith(monitor.GOOGLE_NEWS):
+                raise error(503, "3600")
+            items = [row, older] if "/307180?" in request.full_url else []
+            return BytesIO(json.dumps([{"items": items}]).encode())
+
+        def recovered(request, timeout):
+            query, = parse_qs(urlsplit(request.full_url).query)["q"]
+            return BytesIO(article if '"아이엘"' in query else empty)
+
+        with patch.object(monitor, "datetime", wraps=datetime) as clock:
+            clock.now.return_value = now
+            self.open.side_effect = blocked
+            self.assertEqual(monitor.main(), 0)
+            self.assertEqual(monitor.main(), 0)
+            self.open.side_effect = recovered
+            self.assertEqual(monitor.main(), 0)
+        self.send.assert_called_once()
+        message = self.send.call_args.args[1]
+        self.assertIn("아이엘 (307180) · 뉴스 · 네이버 증권", message)
+        self.assertIn(row["mobileNewsUrl"], message)
 
     def test_recovery_and_repeat_run_send_one_alert(self):
         self.mock_workflow()
