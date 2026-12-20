@@ -92,6 +92,11 @@ def request(service, url, params=None, headers=None, body=None, *, news_retry=No
             if news_retry and exc.code in (429, 503) and news_retry.defer(exc, next(delays, None)):
                 print(f"{service} HTTP {exc.code}, 대기 후 재시도", file=sys.stderr)
                 continue
+            if body is None and not news_retry and exc.code in (502, 503, 504):
+                delay = next(delays, None)
+                if delay is not None:
+                    sleep(delay)
+                    continue
             raise RuntimeError(f"{service} HTTP {exc.code}") from None
         except (URLError, TimeoutError):
             raise RuntimeError(f"{service} 접속 실패") from None
@@ -150,20 +155,21 @@ def dart_items(db, key, ticker):
 def news_items(ticker, queries, retry):
     items = {}
     last_error = None
-    succeeded = False
     for query in queries:
         try:
             items.update(news_items_for_query(query, retry))
-            succeeded = True
         except (RuntimeError, ET.ParseError) as exc:
             print(f"Google 뉴스 검색 오류 ({query}): {exc}", file=sys.stderr)
             last_error = exc
-    if not succeeded and last_error is not None:
+    if last_error is not None or not items:
         try:
-            items = naver_news_items(ticker)
+            items.update(naver_news_items(ticker))
         except RuntimeError as exc:
-            raise RuntimeError(f"{last_error} / 네이버 증권 대체 조회 실패: {exc}") from None
-        print(f"{ticker} Google 뉴스 조회 실패로 네이버 증권 뉴스 사용", file=sys.stderr)
+            if last_error and not items:
+                raise RuntimeError(f"{last_error} / 네이버 증권 대체 조회 실패: {exc}") from None
+            print(f"::warning::{ticker} 네이버 보완 조회 실패: {exc}", file=sys.stderr)
+        else:
+            print(f"{ticker} 네이버 증권 보완 조회 완료", file=sys.stderr)
     if ticker == "247540":
         items = {
             key: item for key, item in items.items()
@@ -179,6 +185,13 @@ def news_items(ticker, queries, retry):
     return items
 
 
+def recent_news(published, now):
+    # Include the previous evening during the first two hours after midnight.
+    cutoff = min(now.replace(hour=0, minute=0, second=0, microsecond=0),
+                 now - timedelta(hours=2))
+    return cutoff <= published <= now + timedelta(minutes=5)
+
+
 def naver_news_items(ticker):
     raw = request("네이버 증권 뉴스", NAVER_STOCK_NEWS + ticker,
                   {"pageSize": 20, "page": 1}, timeout=8)
@@ -188,7 +201,7 @@ def naver_news_items(ticker):
         raise RuntimeError("뉴스 목록을 JSON으로 읽지 못했습니다") from None
     if not isinstance(groups, list):
         raise RuntimeError("뉴스 목록 응답 형식이 변경됐습니다")
-    today = datetime.now(KST).date()
+    now = datetime.now(KST)
     items = {}
     for group in groups:
         if not isinstance(group, dict) or not isinstance(group.get("items"), list):
@@ -205,7 +218,7 @@ def naver_news_items(ticker):
                 published = datetime.strptime(row.get("datetime") or "", "%Y%m%d%H%M")
             except ValueError:
                 continue
-            if published.date() == today:
+            if recent_news(published.replace(tzinfo=KST), now):
                 identity = f"naver:{match[1]}/{match[2]}"
                 office = unescape(row.get("officeName") or "네이버 증권")
                 items[identity] = (f"{title} - {office}", published.strftime("%Y-%m-%d %H:%M KST"), url)
@@ -223,7 +236,7 @@ def news_items_for_query(query, retry):
     channel = root.find("channel")
     if channel is None:
         raise RuntimeError("Google News RSS 채널을 찾지 못했습니다")
-    today = datetime.now(KST).date()
+    now = datetime.now(KST)
     items = {}
     for row in channel.findall("item"):
         title = row.findtext("title")
@@ -238,7 +251,7 @@ def news_items_for_query(query, retry):
         if published.tzinfo is None:
             continue
         published = published.astimezone(KST)
-        if published.date() != today:
+        if not recent_news(published, now):
             continue
         identity = row.findtext("guid") or url
         items[identity] = (title, published.strftime("%Y-%m-%d %H:%M KST"), url)
@@ -352,6 +365,33 @@ def news_impact(ticker, title, body=""):
     return "판단 보류 · 뚜렷한 사업·실적 단서 없음"
 
 
+def alert_context(ticker, source, title):
+    text = re.sub(r"\s+", "", title)
+    if source == "공시":
+        notes = ["정정 공시 · 이전 공시와 변경 사항 비교"] if "정정" in text else []
+        for pattern, note in (
+            ("해지|해제|철회|취소", "계약·결정 변경 · 사유와 영향 금액 확인"),
+            ("전환가액|행사가액|리픽싱", "전환 조건 · 조정 전후 가격과 잔여 물량 확인"),
+            ("전환청구|신주인수권행사|추가상장", "주식 물량 · 주식 수와 실제 상장일 확인"),
+            ("전환사채|유상증자|신주인수권부사채", "자금 조달 · 발행 조건과 잠재 희석 확인"),
+            ("공급계약|판매계약", "수주 · 매출 대비 비율과 계약 종료일 확인"),
+            ("영업실적|손익구조|분기보고서|사업보고서|반기보고서", "실적 · 영업이익과 현금흐름 확인"),
+            ("대량보유|소유주식", "지분 변동 · 변동 사유와 보유 비율 확인"),
+        ):
+            if re.search(pattern, text):
+                notes.append(note)
+                break
+        return notes
+    themes = {
+        TICKER: ("핵융합", "휴머노이드", "원전해체", "유압로봇"),
+        "011790": ("유리기판", "글라스기판", "앱솔릭스", "동박"),
+        "247540": ("양극재", "리튬", "배터리", "ESS"),
+        IL_TICKER: ("신공장", "증설", "자율주행", "전환사채"),
+    }
+    tags = [word for word in themes.get(ticker, ()) if word in text.upper()]
+    return ["제목 키워드 · " + ", ".join(tags)] if tags else []
+
+
 def deliver(db, config, ticker, source, items):
     state_key = source if ticker == TICKER else f"{ticker}:{source}"
     initial = not db.execute("SELECT 1 FROM settings WHERE name=?", (state_key,)).fetchone()
@@ -389,6 +429,7 @@ def deliver(db, config, ticker, source, items):
             continue
         label = "뉴스 · 네이버 증권" if news and key.startswith("naver:") else source
         lines = [f"{STOCKS[ticker][0]} ({ticker}) · {label}", title[:500]]
+        lines.extend(alert_context(ticker, source, title))
         if source in ("뉴스", "공식 홈페이지 뉴스"):
             try:
                 body = article_body(source, key, url)
@@ -396,8 +437,8 @@ def deliver(db, config, ticker, source, items):
                 print(f"{ticker} 기사 본문 확인 실패: {type(exc).__name__}", file=sys.stderr)
                 body = ""
             impact = news_impact(ticker, title, body)
-            if impact.startswith(("호재 가능성", "악재 가능성")):
-                basis = "본문 기준" if body else "제목 기준, 본문 확인 불가"
+            if body and impact.startswith(("호재 가능성", "악재 가능성")):
+                basis = "본문 기준"
                 lines.append(f"주가 영향 참고({basis}) · {impact}")
         lines.extend((date, url))
         send(config, "\n".join(lines))
