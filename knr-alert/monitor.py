@@ -317,13 +317,34 @@ def article_body(source, key, url):
     return trafilatura.extract(page, include_comments=False) or ""
 
 
-def news_impact(ticker, title, body=""):
+def stock_alias(ticker):
     aliases = {
         TICKER: r"케이엔알시스템|KNR시스템",
         "247540": r"에코프로비엠|에코프로\s*BM",
         "011790": r"SKC|에스케이씨",
         IL_TICKER: IL_NAME_PATTERN,
     }
+    return aliases[ticker]
+
+
+def stock_pattern(ticker):
+    return rf"(?<![A-Za-z0-9])(?:{stock_alias(ticker)}|{ticker})(?=[은는이가의을를와과도에로만측]|[^A-Za-z0-9가-힣]|$)"
+
+
+def related_news(ticker, title, body):
+    pattern = stock_pattern(ticker)
+    if re.search(pattern, unescape(title), re.I):
+        return True
+    for line in (body or "").splitlines():
+        if re.match(r"^\s*[\W_]*(?:관련|추천|인기|많이 본|함께 본)\s*(?:기사|뉴스)", line):
+            break
+        if re.search(pattern, line, re.I):
+            return True
+    return False
+
+
+def news_impact(ticker, title, body=""):
+    aliases = {ticker: stock_alias(ticker)}
     if body:
         evidence = {}
         for sentence in re.split(r"(?<=[.!?])\s+|\n+", body):
@@ -436,6 +457,11 @@ def deliver(db, config, ticker, source, items):
             except Exception as exc:
                 print(f"{ticker} 기사 본문 확인 실패: {type(exc).__name__}", file=sys.stderr)
                 body = ""
+            if news and not related_news(ticker, title, body):
+                if body:
+                    with db:
+                        db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?)", keys)
+                continue
             impact = news_impact(ticker, title, body)
             if body and impact.startswith(("호재 가능성", "악재 가능성")):
                 basis = "본문 기준"
