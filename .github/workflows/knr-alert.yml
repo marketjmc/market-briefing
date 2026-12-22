@@ -1,8 +1,6 @@
 name: KNR news and filings
 
 on:
-  schedule:
-    - cron: '7-57/10 * * * *'
   workflow_dispatch:
     inputs:
       test_telegram:
