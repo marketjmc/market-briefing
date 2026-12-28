@@ -1,7 +1,5 @@
 name: Daily RSI2 scan
 on:
-  schedule:
-    - cron: '30 7 * * 1-5'
   workflow_dispatch:
 permissions:
   contents: read
